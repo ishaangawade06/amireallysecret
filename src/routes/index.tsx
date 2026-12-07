@@ -64,6 +64,13 @@ function Auth() {
 function Home({ uid }: { uid: string }) {
   const [username, setUsername] = useState<string | null | undefined>(undefined);
   const [tab, setTab] = useState<"friends" | "vault">("friends");
+  const [nonce, setNonce] = useState(0);
+  const [spinning, setSpinning] = useState(false);
+  function refresh() {
+    setSpinning(true);
+    setNonce((n) => n + 1);
+    setTimeout(() => setSpinning(false), 700);
+  }
   useEffect(() => {
     supabase.from("profiles").select("username").eq("id", uid).maybeSingle().then(({ data }) => setUsername(data?.username ?? null));
   }, [uid]);
@@ -73,8 +80,31 @@ function Home({ uid }: { uid: string }) {
     <div className="mx-auto max-w-3xl px-4 py-6">
       <header className="mb-6 flex items-center justify-between">
         <Logo />
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span className="mono">@{username}</span>
+          <button
+            type="button"
+            className="rounded-md border border-border p-1.5 hover:border-primary"
+            onClick={refresh}
+            aria-label="Refresh"
+            title="Refresh"
+          >
+            <svg
+              aria-hidden="true"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={spinning ? "animate-spin" : ""}
+            >
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+              <path d="M21 3v5h-5" />
+            </svg>
+          </button>
           <button className={ghost} onClick={() => supabase.auth.signOut()}>Sign out</button>
         </div>
       </header>
@@ -85,7 +115,7 @@ function Home({ uid }: { uid: string }) {
           </button>
         ))}
       </nav>
-      {tab === "friends" ? <Friends uid={uid} /> : <Vault uid={uid} />}
+      {tab === "friends" ? <Friends key={nonce} uid={uid} /> : <Vault key={nonce} uid={uid} />}
     </div>
   );
 }
