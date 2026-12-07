@@ -225,7 +225,7 @@ function Vault({ uid }: { uid: string }) {
     const paths = list.filter((i) => i.file_path).map((i) => i.file_path!);
     if (paths.length) {
       const { data: s } = await supabase.storage.from("vault").createSignedUrls(paths, 3600);
-      setUrls(Object.fromEntries((s ?? []).map((x) => [x.path ?? "", x.signedUrl])));
+      setUrls(Object.fromEntries((s ?? []).map((x) => [x.path ?? "", x.signedUrl ?? ""])));
     }
   }, []);
   useEffect(() => { load(); }, [load]);
