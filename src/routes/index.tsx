@@ -1,23 +1,284 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState, useCallback } from "react";
+import type { Session } from "@supabase/supabase-js";
+import { supabase } from "@/integrations/supabase/client";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({ meta: [{ title: "IamSecret" }, { name: "description", content: "Find your friends. Keep your secrets." }] }),
+  component: App,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+const inp = "w-full rounded-md border border-input bg-muted px-3 py-2 text-sm outline-hidden focus:border-primary";
+const btn = "rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50";
+const ghost = "rounded-md border border-border px-3 py-1.5 text-xs hover:border-primary";
+
+function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
+    return () => data.subscription.unsubscribe();
+  }, []);
+  if (!ready) return null;
+  return session ? <Home uid={session.user.id} /> : <Auth />;
+}
+
+function Logo() {
+  return <div className="text-xl font-bold tracking-tight">Iam<span className="text-primary">Secret</span><span className="mono text-primary">_</span></div>;
+}
+
+function Auth() {
+  const [mode, setMode] = useState<"in" | "up">("in");
+  const [email, setEmail] = useState(""); const [pw, setPw] = useState("");
+  const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
+  async function go(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setMsg("");
+    const r = mode === "in"
+      ? await supabase.auth.signInWithPassword({ email, password: pw })
+      : await supabase.auth.signUp({ email, password: pw, options: { emailRedirectTo: window.location.origin } });
+    setBusy(false);
+    if (r.error) return setMsg(r.error.message);
+    if (mode === "up" && !r.data.session) setMsg("Check your inbox to confirm your email.");
+  }
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="flex min-h-screen items-center justify-center px-4">
+      <form onSubmit={go} className="w-full max-w-sm space-y-4">
+        <Logo />
+        <p className="text-sm text-muted-foreground">Your people on a map. Your secrets in a box.</p>
+        <input className={inp} type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <input className={inp} type="password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} required minLength={6} />
+        <button className={btn + " w-full"} disabled={busy}>{mode === "in" ? "Sign in" : "Create account"}</button>
+        {msg && <p className="text-sm text-primary">{msg}</p>}
+        <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setMode(mode === "in" ? "up" : "in")}>
+          {mode === "in" ? "New here? Create an account" : "Have an account? Sign in"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function Home({ uid }: { uid: string }) {
+  const [username, setUsername] = useState<string | null | undefined>(undefined);
+  const [tab, setTab] = useState<"friends" | "vault">("friends");
+  useEffect(() => {
+    supabase.from("profiles").select("username").eq("id", uid).maybeSingle().then(({ data }) => setUsername(data?.username ?? null));
+  }, [uid]);
+  if (username === undefined) return null;
+  if (username === null) return <PickName uid={uid} onDone={setUsername} />;
+  return (
+    <div className="mx-auto max-w-3xl px-4 py-6">
+      <header className="mb-6 flex items-center justify-between">
+        <Logo />
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <span className="mono">@{username}</span>
+          <button className={ghost} onClick={() => supabase.auth.signOut()}>Sign out</button>
+        </div>
+      </header>
+      <nav className="mb-6 flex gap-1 border-b border-border">
+        {(["friends", "vault"] as const).map((t) => (
+          <button key={t} onClick={() => setTab(t)} className={"px-4 py-2 text-sm capitalize -mb-px border-b-2 " + (tab === t ? "border-primary text-foreground" : "border-transparent text-muted-foreground")}>
+            {t === "friends" ? "Friends" : "My vault"}
+          </button>
+        ))}
+      </nav>
+      {tab === "friends" ? <Friends uid={uid} /> : <Vault uid={uid} />}
+    </div>
+  );
+}
+
+function PickName({ uid, onDone }: { uid: string; onDone: (n: string) => void }) {
+  const [n, setN] = useState(""); const [err, setErr] = useState("");
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const name = n.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,20}$/.test(name)) return setErr("3–20 letters, numbers or _");
+    const { error } = await supabase.from("profiles").insert({ id: uid, username: name });
+    if (error) return setErr(error.code === "23505" ? "That name is taken" : error.message);
+    onDone(name);
+  }
+  return (
+    <div className="flex min-h-screen items-center justify-center px-4">
+      <form onSubmit={save} className="w-full max-w-sm space-y-4">
+        <Logo />
+        <p className="text-sm text-muted-foreground">Pick a username. Friends find you by it.</p>
+        <input className={inp + " mono"} placeholder="username" value={n} onChange={(e) => setN(e.target.value)} />
+        <button className={btn + " w-full"}>Continue</button>
+        {err && <p className="text-sm text-destructive">{err}</p>}
+      </form>
+    </div>
+  );
+}
+
+type Fr = { id: string; requester: string; addressee: string; status: string };
+type Loc = { user_id: string; lat: number; lng: number; updated_at: string };
+
+function ago(t: string) {
+  const s = Math.round((Date.now() - new Date(t).getTime()) / 1000);
+  if (s < 60) return "just now"; if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago"; return Math.floor(s / 86400) + " d ago";
+}
+
+function Friends({ uid }: { uid: string }) {
+  const [rows, setRows] = useState<Fr[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [locs, setLocs] = useState<Record<string, Loc>>({});
+  const [q, setQ] = useState(""); const [msg, setMsg] = useState("");
+  const [sharing, setSharing] = useState<string>("");
+  const [open, setOpen] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const { data } = await supabase.from("friendships").select("*");
+    const fr = (data ?? []) as Fr[]; setRows(fr);
+    const ids = [...new Set(fr.flatMap((r) => [r.requester, r.addressee]))];
+    if (ids.length) {
+      const { data: p } = await supabase.from("profiles").select("id,username").in("id", ids);
+      setNames(Object.fromEntries((p ?? []).map((x) => [x.id, x.username])));
+    }
+    const { data: l } = await supabase.from("locations").select("*");
+    setLocs(Object.fromEntries(((l ?? []) as Loc[]).map((x) => [x.user_id, x])));
+  }, []);
+
+  useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
+
+  useEffect(() => {
+    if (!("geolocation" in navigator)) { setSharing("Location not supported on this device"); return; }
+    const id = navigator.geolocation.watchPosition(
+      async (p) => {
+        setSharing("Sharing your live location with friends");
+        await supabase.from("locations").upsert({ user_id: uid, lat: p.coords.latitude, lng: p.coords.longitude, updated_at: new Date().toISOString() });
+      },
+      () => setSharing("Location is off — allow it in your browser so friends can see you"),
+      { enableHighAccuracy: true, maximumAge: 10000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [uid]);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault(); setMsg("");
+    const { data: p } = await supabase.from("profiles").select("id").eq("username", q.trim().toLowerCase()).maybeSingle();
+    if (!p) return setMsg("No one with that username");
+    if (p.id === uid) return setMsg("That's you");
+    const { error } = await supabase.from("friendships").insert({ requester: uid, addressee: p.id });
+    setMsg(error ? "Already requested or friends" : "Request sent"); setQ(""); load();
+  }
+  const accept = async (id: string) => { await supabase.from("friendships").update({ status: "accepted" }).eq("id", id); load(); };
+  const remove = async (id: string) => { await supabase.from("friendships").delete().eq("id", id); load(); };
+
+  const other = (r: Fr) => (r.requester === uid ? r.addressee : r.requester);
+  const friends = rows.filter((r) => r.status === "accepted");
+  const incoming = rows.filter((r) => r.status === "pending" && r.addressee === uid);
+  const outgoing = rows.filter((r) => r.status === "pending" && r.requester === uid);
+
+  return (
+    <div className="space-y-6">
+      <p className="mono flex items-center gap-2 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-full bg-primary animate-pulse" />{sharing || "Getting your location…"}</p>
+      <form onSubmit={add} className="flex gap-2">
+        <input className={inp + " mono"} placeholder="Add friend by username" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className={btn}>Add</button>
+      </form>
+      {msg && <p className="text-sm text-primary">{msg}</p>}
+
+      {incoming.length > 0 && (
+        <section><h3 className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">Requests</h3>
+          {incoming.map((r) => (
+            <div key={r.id} className="mb-2 flex items-center justify-between rounded-md bg-card px-4 py-3">
+              <span className="mono">@{names[r.requester]}</span>
+              <div className="flex gap-2"><button className={ghost} onClick={() => accept(r.id)}>Accept</button><button className={ghost} onClick={() => remove(r.id)}>Decline</button></div>
+            </div>))}
+        </section>)}
+
+      <section><h3 className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">Friends</h3>
+        {friends.length === 0 && <p className="text-sm text-muted-foreground">No friends yet. Add someone above.</p>}
+        {friends.map((r) => { const f = other(r); const l = locs[f]; return (
+          <div key={r.id} className="mb-2 rounded-md bg-card">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-4 py-3">
+              <div className="min-w-0"><div className="mono truncate">@{names[f]}</div>
+                <div className="text-xs text-muted-foreground">{l ? `Seen ${ago(l.updated_at)}` : "Hasn't shared location yet"}</div></div>
+              <div className="flex gap-2">{l && <button className={ghost} onClick={() => setOpen(open === f ? null : f)}>{open === f ? "Hide" : "Map"}</button>}
+                <button className={ghost} onClick={() => remove(r.id)}>Remove</button></div>
+            </div>
+            {open === f && l && (
+              <div className="px-4 pb-4">
+                <iframe title="map" className="h-72 w-full rounded-md border border-border" src={`https://www.openstreetmap.org/export/embed.html?bbox=${l.lng - 0.005},${l.lat - 0.003},${l.lng + 0.005},${l.lat + 0.003}&layer=mapnik&marker=${l.lat},${l.lng}`} />
+                <a className="mono mt-2 inline-block text-xs text-primary" href={`https://www.google.com/maps?q=${l.lat},${l.lng}`} target="_blank" rel="noreferrer">{l.lat.toFixed(5)}, {l.lng.toFixed(5)} ↗</a>
+              </div>)}
+          </div>); })}
+      </section>
+      {outgoing.length > 0 && <p className="text-xs text-muted-foreground">Waiting on: {outgoing.map((r) => "@" + names[r.addressee]).join(", ")}</p>}
+    </div>
+  );
+}
+
+type Item = { id: string; name: string; kind: string; body: string | null; file_path: string | null; created_at: string };
+
+function Vault({ uid }: { uid: string }) {
+  const [items, setItems] = useState<Item[]>([]);
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [name, setName] = useState(""); const [body, setBody] = useState("");
+  const [file, setFile] = useState<File | null>(null); const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const { data } = await supabase.from("vault_items").select("*").order("created_at", { ascending: false });
+    const list = (data ?? []) as Item[]; setItems(list);
+    const paths = list.filter((i) => i.file_path).map((i) => i.file_path!);
+    if (paths.length) {
+      const { data: s } = await supabase.storage.from("vault").createSignedUrls(paths, 3600);
+      setUrls(Object.fromEntries((s ?? []).map((x) => [x.path ?? "", x.signedUrl])));
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); if (!name.trim() || (!body.trim() && !file)) return;
+    setBusy(true);
+    let file_path: string | null = null; let kind = "text";
+    if (file) {
+      kind = file.type.startsWith("video") ? "video" : file.type.startsWith("image") ? "photo" : "file";
+      file_path = `${uid}/${crypto.randomUUID()}-${file.name}`;
+      const { error } = await supabase.storage.from("vault").upload(file_path, file);
+      if (error) { setBusy(false); return alert(error.message); }
+    }
+    await supabase.from("vault_items").insert({ name: name.trim(), kind, body: body.trim() || null, file_path });
+    setName(""); setBody(""); setFile(null); setBusy(false);
+    (document.getElementById("vf") as HTMLInputElement).value = ""; load();
+  }
+  async function del(i: Item) {
+    if (!confirm(`Delete "${i.name}" forever?`)) return;
+    if (i.file_path) await supabase.storage.from("vault").remove([i.file_path]);
+    await supabase.from("vault_items").delete().eq("id", i.id); load();
+  }
+
+  return (
+    <div className="space-y-6">
+      <form onSubmit={save} className="space-y-3 rounded-md border border-dashed border-border p-4">
+        <input className={inp} placeholder="Name it" value={name} onChange={(e) => setName(e.target.value)} />
+        <textarea className={inp + " min-h-24"} placeholder="Write anything… only you can see this" value={body} onChange={(e) => setBody(e.target.value)} />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <input id="vf" type="file" accept="image/*,video/*" className="text-xs text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-foreground" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <button className={btn} disabled={busy}>{busy ? "Locking…" : "Lock it away"}</button>
+        </div>
+      </form>
+      {items.length === 0 && <p className="text-sm text-muted-foreground">Your vault is empty.</p>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {items.map((i) => (
+          <div key={i.id} className="rounded-md bg-card p-4">
+            <div className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+              <button className="min-w-0 truncate text-left font-semibold" onClick={() => setView(view === i.id ? null : i.id)}>{i.name}</button>
+              <span className="mono text-[10px] uppercase text-primary">{i.kind}</span>
+            </div>
+            {view === i.id ? (
+              <div className="space-y-2">
+                {i.file_path && urls[i.file_path] && (i.kind === "video"
+                  ? <video src={urls[i.file_path]} controls className="w-full rounded" />
+                  : <img src={urls[i.file_path]} alt={i.name} className="w-full rounded" />)}
+                {i.body && <p className="whitespace-pre-wrap text-sm">{i.body}</p>}
+                <button className={ghost} onClick={() => del(i)}>Delete</button>
+              </div>
+            ) : <button className="mono text-xs text-muted-foreground" onClick={() => setView(i.id)}>•••••• tap to reveal</button>}
+          </div>))}
+      </div>
     </div>
   );
 }

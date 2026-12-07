@@ -154,3 +154,18 @@
     color: var(--color-foreground);
   }
 }
+
+:root {
+  --background: oklch(0.16 0.01 150);
+  --foreground: oklch(0.95 0.01 120);
+  --card: oklch(0.2 0.012 150);
+  --primary: oklch(0.9 0.2 125);
+  --primary-foreground: oklch(0.16 0.01 150);
+  --muted: oklch(0.24 0.012 150);
+  --muted-foreground: oklch(0.68 0.02 140);
+  --border: oklch(0.3 0.015 150);
+  --input: oklch(0.3 0.015 150);
+  --destructive: oklch(0.65 0.2 25);
+}
+body { font-family: "Space Grotesk", system-ui, sans-serif; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
