@@ -159,8 +159,9 @@ function Friends({ uid }: { uid: string }) {
 
   async function add(e: React.FormEvent) {
     e.preventDefault(); setMsg("");
-    const { data: p } = await supabase.from("profiles").select("id").eq("username", q.trim().toLowerCase()).maybeSingle();
-    if (!p) return setMsg("No one with that username");
+    const { data: pid } = await supabase.rpc("find_user_id", { _username: q });
+    if (!pid) return setMsg("No one with that username");
+    const p = { id: pid as string };
     if (p.id === uid) return setMsg("That's you");
     const { error } = await supabase.from("friendships").insert({ requester: uid, addressee: p.id });
     setMsg(error ? "Already requested or friends" : "Request sent"); setQ(""); load();

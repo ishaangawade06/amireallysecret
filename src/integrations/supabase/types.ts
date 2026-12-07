@@ -117,6 +117,7 @@ export type Database = {
     }
     Functions: {
       are_friends: { Args: { a: string; b: string }; Returns: boolean }
+      find_user_id: { Args: { _username: string }; Returns: string }
     }
     Enums: {
       [_ in never]: never
