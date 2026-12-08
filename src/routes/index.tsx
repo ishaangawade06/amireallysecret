@@ -190,12 +190,8 @@ function Friends({ uid }: { uid: string }) {
 
   async function add(e: React.FormEvent) {
     e.preventDefault(); setMsg("");
-    const { data: pid } = await supabase.rpc("find_user_id", { _username: q });
-    if (!pid) return setMsg("No one with that username");
-    const p = { id: pid as string };
-    if (p.id === uid) return setMsg("That's you");
-    const { error } = await supabase.from("friendships").insert({ requester: uid, addressee: p.id });
-    setMsg(error ? "Already requested or friends" : "Request sent"); setQ(""); load();
+    const { data: r } = await supabase.rpc("send_friend_request", { _username: q });
+    setMsg(({ sent: "Request sent", not_found: "No one with that username", self: "That's you", exists: "Already requested or friends" } as Record<string, string>)[r as string] ?? "Something went wrong"); setQ(""); load();
   }
   const accept = async (id: string) => { await supabase.from("friendships").update({ status: "accepted" }).eq("id", id); load(); };
   const remove = async (id: string) => { await supabase.from("friendships").delete().eq("id", id); load(); };

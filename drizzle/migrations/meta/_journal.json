@@ -22,6 +22,13 @@
       "when": 1796730404641,
       "tag": "0002_vault_pin",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796730616968,
+      "tag": "0003_harden_friendships",
+      "breakpoints": true
     }
   ]
 }
