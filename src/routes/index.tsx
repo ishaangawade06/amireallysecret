@@ -105,6 +105,7 @@ function Home({ uid }: { uid: string }) {
               <path d="M21 3v5h-5" />
             </svg>
           </button>
+          <InstallButton />
           <button className={ghost} onClick={() => supabase.auth.signOut()}>Sign out</button>
         </div>
       </header>
@@ -115,7 +116,7 @@ function Home({ uid }: { uid: string }) {
           </button>
         ))}
       </nav>
-      {tab === "friends" ? <Friends key={nonce} uid={uid} /> : <Vault key={nonce} uid={uid} />}
+      {tab === "friends" ? <Friends key={nonce} uid={uid} /> : <PinGate><Vault key={nonce} uid={uid} /></PinGate>}
     </div>
   );
 }
@@ -314,5 +315,55 @@ function Vault({ uid }: { uid: string }) {
           </div>))}
       </div>
     </div>
+  );
+}
+
+function InstallButton() {
+  const [evt, setEvt] = useState<any>(null);
+  const [installed, setInstalled] = useState(false);
+  useEffect(() => {
+    setInstalled(window.matchMedia("(display-mode: standalone)").matches);
+    const h = (e: Event) => { e.preventDefault(); setEvt(e); };
+    window.addEventListener("beforeinstallprompt", h);
+    return () => window.removeEventListener("beforeinstallprompt", h);
+  }, []);
+  if (installed) return null;
+  return <button className={ghost} onClick={async () => {
+    if (evt) { evt.prompt(); await evt.userChoice; setEvt(null); return; }
+    alert(/iphone|ipad/i.test(navigator.userAgent)
+      ? "On iPhone/iPad: tap the Share button in Safari, then \"Add to Home Screen\"."
+      : "Open your browser menu and choose \"Install app\" or \"Add to Home screen\".");
+  }}>Install</button>;
+}
+
+function PinGate({ children }: { children: React.ReactNode }) {
+  const [has, setHas] = useState<boolean | null>(null);
+  const [ok, setOk] = useState(false);
+  const [pin, setPin] = useState(""); const [pin2, setPin2] = useState("");
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  useEffect(() => { supabase.rpc("has_vault_pin").then(({ data }) => setHas(!!data)); }, []);
+  if (ok) return <>{children}</>;
+  if (has === null) return null;
+  async function go(e: React.FormEvent) {
+    e.preventDefault(); setErr("");
+    if (!/^[0-9]{4,8}$/.test(pin)) return setErr("PIN must be 4–8 digits");
+    setBusy(true);
+    if (!has) {
+      if (pin !== pin2) { setBusy(false); return setErr("PINs don't match"); }
+      const { data } = await supabase.rpc("set_vault_pin", { _pin: pin });
+      setBusy(false); if (!data) return setErr("Couldn't save PIN"); setOk(true);
+    } else {
+      const { data } = await supabase.rpc("check_vault_pin", { _pin: pin });
+      setBusy(false); if (!data) { setPin(""); return setErr("Wrong PIN"); } setOk(true);
+    }
+  }
+  return (
+    <form onSubmit={go} className="mx-auto max-w-xs space-y-3 py-10 text-center">
+      <p className="text-sm text-muted-foreground">{has ? "Enter your vault PIN" : "Create a vault PIN (4–8 digits). You'll need it every time you open the vault."}</p>
+      <input aria-label="Vault PIN" className={inp + " mono text-center tracking-[0.5em]"} type="password" inputMode="numeric" autoFocus maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} />
+      {!has && <input aria-label="Confirm PIN" placeholder="Confirm PIN" className={inp + " mono text-center tracking-[0.5em]"} type="password" inputMode="numeric" maxLength={8} value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ""))} />}
+      <button className={btn + " w-full"} disabled={busy}>{has ? "Unlock" : "Set PIN"}</button>
+      {err && <p className="text-sm text-destructive">{err}</p>}
+    </form>
   );
 }

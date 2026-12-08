@@ -15,6 +15,13 @@
       "when": 1796650125710,
       "tag": "0001_restrict_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796730404641,
+      "tag": "0002_vault_pin",
+      "breakpoints": true
     }
   ]
 }

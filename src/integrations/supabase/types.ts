@@ -111,13 +111,35 @@ export type Database = {
         }
         Relationships: []
       }
+      vault_pins: {
+        Row: {
+          pin_hash: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          pin_hash: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          pin_hash?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
       are_friends: { Args: { a: string; b: string }; Returns: boolean }
+      check_vault_pin: { Args: { _pin: string }; Returns: boolean }
       find_user_id: { Args: { _username: string }; Returns: string }
+      has_vault_pin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      set_vault_pin: { Args: { _old?: string; _pin: string }; Returns: boolean }
     }
     Enums: {
       [_ in never]: never
