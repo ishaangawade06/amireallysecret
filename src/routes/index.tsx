@@ -1,8 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
+import { useServerFn } from "@tanstack/react-start";
+import { loginWithUsername } from "@/lib/login.functions";
+import type * as LT from "leaflet";
 
 export const Route = createFileRoute("/")({
   head: () => ({ meta: [{ title: "IamSecret" }, { name: "description", content: "Find your friends. Keep your secrets." }] }),
@@ -33,8 +36,15 @@ function Auth() {
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState(""); const [pw, setPw] = useState("");
   const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
+  const userLogin = useServerFn(loginWithUsername);
   async function go(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMsg("");
+    if (mode === "in" && !email.includes("@")) {
+      const r = await userLogin({ data: { username: email, password: pw } }).catch(() => null);
+      if (!r || !r.ok) { setBusy(false); return setMsg(r?.error ?? "Wrong username or password"); }
+      await supabase.auth.setSession({ access_token: r.access_token, refresh_token: r.refresh_token });
+      return setBusy(false);
+    }
     const r = mode === "in"
       ? await supabase.auth.signInWithPassword({ email, password: pw })
       : await supabase.auth.signUp({ email, password: pw, options: { emailRedirectTo: window.location.origin } });
@@ -49,7 +59,7 @@ function Auth() {
         <p className="text-sm text-muted-foreground">Your people on a map. Your secrets in a box.</p>
         <button type="button" onClick={async () => { const r = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin }); if (r.error) setMsg(r.error.message); }} className="flex w-full items-center justify-center gap-2.5 rounded-md border border-[#8E918F] bg-[#131314] px-3 py-2 text-sm font-medium text-[#E3E3E3]"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.170 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.980-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>Continue with Google</button>
         <div className="mono text-center text-xs text-muted-foreground">or</div>
-        <input className={inp} type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <input className={inp} type={mode === "in" ? "text" : "email"} autoCapitalize="none" placeholder={mode === "in" ? "Email or username" : "Email"} value={email} onChange={(e) => setEmail(e.target.value)} required />
         <input className={inp} type="password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} required minLength={6} />
         <button className={btn + " w-full"} disabled={busy}>{mode === "in" ? "Sign in" : "Create account"}</button>
         {msg && <p className="text-sm text-primary">{msg}</p>}
@@ -105,6 +115,7 @@ function Home({ uid }: { uid: string }) {
               <path d="M21 3v5h-5" />
             </svg>
           </button>
+          <SetPassword />
           <InstallButton />
           <button className={ghost} onClick={() => supabase.auth.signOut()}>Sign out</button>
         </div>
@@ -145,7 +156,7 @@ function PickName({ uid, onDone }: { uid: string; onDone: (n: string) => void })
 }
 
 type Fr = { id: string; requester: string; addressee: string; status: string };
-type Loc = { user_id: string; lat: number; lng: number; updated_at: string };
+type Loc = { user_id: string; lat: number; lng: number; accuracy: number | null; updated_at: string };
 
 function ago(t: string) {
   const s = Math.round((Date.now() - new Date(t).getTime()) / 1000);
@@ -160,6 +171,9 @@ function Friends({ uid }: { uid: string }) {
   const [q, setQ] = useState(""); const [msg, setMsg] = useState("");
   const [sharing, setSharing] = useState<string>("");
   const [open, setOpen] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<string | null>(null); const [draft, setDraft] = useState("");
+  const [showAll, setShowAll] = useState(true);
 
   const load = useCallback(async () => {
     const { data } = await supabase.from("friendships").select("*");
@@ -169,6 +183,8 @@ function Friends({ uid }: { uid: string }) {
       const { data: p } = await supabase.from("profiles").select("id,username").in("id", ids);
       setNames(Object.fromEntries((p ?? []).map((x) => [x.id, x.username])));
     }
+    const { data: n } = await supabase.from("friend_notes").select("friend_id,note");
+    setNotes(Object.fromEntries((n ?? []).map((x) => [x.friend_id, x.note])));
     const { data: l } = await supabase.from("locations").select("*");
     setLocs(Object.fromEntries(((l ?? []) as Loc[]).map((x) => [x.user_id, x])));
   }, []);
@@ -179,11 +195,11 @@ function Friends({ uid }: { uid: string }) {
     if (!("geolocation" in navigator)) { setSharing("Location not supported on this device"); return; }
     const id = navigator.geolocation.watchPosition(
       async (p) => {
-        setSharing("Sharing your live location with friends");
-        await supabase.from("locations").upsert({ user_id: uid, lat: p.coords.latitude, lng: p.coords.longitude, updated_at: new Date().toISOString() });
+        setSharing(`Sharing your live location · accurate to ±${Math.round(p.coords.accuracy)} m`);
+        await supabase.from("locations").upsert({ user_id: uid, lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy), updated_at: new Date().toISOString() });
       },
       () => setSharing("Location is off — allow it in your browser so friends can see you"),
-      { enableHighAccuracy: true, maximumAge: 10000 },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
     );
     return () => navigator.geolocation.clearWatch(id);
   }, [uid]);
@@ -196,6 +212,12 @@ function Friends({ uid }: { uid: string }) {
   const accept = async (id: string) => { await supabase.from("friendships").update({ status: "accepted" }).eq("id", id); load(); };
   const remove = async (id: string) => { await supabase.from("friendships").delete().eq("id", id); load(); };
 
+  async function saveNote(f: string) {
+    const v = draft.trim().slice(0, 60);
+    if (v) await supabase.from("friend_notes").upsert({ owner: uid, friend_id: f, note: v, updated_at: new Date().toISOString() });
+    else await supabase.from("friend_notes").delete().eq("friend_id", f);
+    setEditing(null); load();
+  }
   const other = (r: Fr) => (r.requester === uid ? r.addressee : r.requester);
   const friends = rows.filter((r) => r.status === "accepted");
   const incoming = rows.filter((r) => r.status === "pending" && r.addressee === uid);
@@ -219,16 +241,31 @@ function Friends({ uid }: { uid: string }) {
             </div>))}
         </section>)}
 
+      {friends.some((r) => locs[other(r)]) && (
+        <section>
+          <div className="mb-2 flex items-center justify-between"><h3 className="text-xs uppercase tracking-widest text-muted-foreground">Everyone on the map</h3>
+            <button className={ghost} onClick={() => setShowAll(!showAll)}>{showAll ? "Hide map" : "Show map"}</button></div>
+          {showAll && <AllMap pins={friends.flatMap((r) => { const f = other(r); const l = locs[f]; return l ? [{ id: f, lat: l.lat, lng: l.lng, acc: l.accuracy, label: notes[f] ? `${notes[f]} (@${names[f] ?? ""})` : "@" + (names[f] ?? ""), seen: ago(l.updated_at) }] : []; })} me={locs[uid]} />}
+        </section>)}
+
       <section><h3 className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">Friends</h3>
         {friends.length === 0 && <p className="text-sm text-muted-foreground">No friends yet. Add someone above.</p>}
         {friends.map((r) => { const f = other(r); const l = locs[f]; return (
           <div key={r.id} className="mb-2 rounded-md bg-card">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-4 py-3">
-              <div className="min-w-0"><div className="mono truncate">@{names[f]}</div>
-                <div className="text-xs text-muted-foreground">{l ? `Seen ${ago(l.updated_at)}` : "Hasn't shared location yet"}</div></div>
+              <div className="min-w-0">
+                {notes[f] && <div className="truncate font-semibold">{notes[f]}</div>}
+                <div className={"mono truncate " + (notes[f] ? "text-xs text-muted-foreground" : "")}>@{names[f]}</div>
+                <div className="text-xs text-muted-foreground">{l ? `Seen ${ago(l.updated_at)}${l.accuracy ? ` · ±${Math.round(l.accuracy)} m` : ""}` : "Hasn't shared location yet"}</div></div>
               <div className="flex gap-2">{l && <button className={ghost} onClick={() => setOpen(open === f ? null : f)}>{open === f ? "Hide" : "Map"}</button>}
+                <button className={ghost} onClick={() => { setEditing(f); setDraft(notes[f] ?? ""); }}>Note</button>
                 <button className={ghost} onClick={() => remove(r.id)}>Remove</button></div>
             </div>
+            {editing === f && (
+              <form className="flex gap-2 px-4 pb-3" onSubmit={(e) => { e.preventDefault(); saveNote(f); }}>
+                <input autoFocus className={inp} maxLength={60} placeholder="Who is this? e.g. Aryan (only you see this)" value={draft} onChange={(e) => setDraft(e.target.value)} />
+                <button className={btn}>Save</button>
+              </form>)}
             {open === f && l && (
               <div className="px-4 pb-4">
                 <iframe title="map" className="h-72 w-full rounded-md border border-border" src={`https://www.openstreetmap.org/export/embed.html?bbox=${l.lng - 0.005},${l.lat - 0.003},${l.lng + 0.005},${l.lat + 0.003}&layer=mapnik&marker=${l.lat},${l.lng}`} />
@@ -239,6 +276,56 @@ function Friends({ uid }: { uid: string }) {
       {outgoing.length > 0 && <p className="text-xs text-muted-foreground">Waiting on: {outgoing.map((r) => "@" + names[r.addressee]).join(", ")}</p>}
     </div>
   );
+}
+
+type Pin = { id: string; lat: number; lng: number; acc: number | null; label: string; seen: string };
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+function AllMap({ pins, me }: { pins: Pin[]; me: Loc | undefined }) {
+  const el = useRef<HTMLDivElement>(null);
+  const map = useRef<LT.Map | null>(null);
+  const layer = useRef<LT.LayerGroup | null>(null);
+  const L = useRef<typeof LT | null>(null);
+  const fitted = useRef(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let dead = false;
+    (async () => {
+      const mod = await import("leaflet"); await import("leaflet/dist/leaflet.css");
+      if (dead || !el.current) return;
+      L.current = mod;
+      map.current = mod.map(el.current, { zoomSnap: 0.25, wheelPxPerZoomLevel: 120 }).setView([20, 0], 2);
+      mod.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map.current);
+      layer.current = mod.layerGroup().addTo(map.current);
+      setReady(true);
+    })();
+    return () => { dead = true; map.current?.remove(); map.current = null; };
+  }, []);
+  useEffect(() => {
+    const Lm = L.current, m = map.current, g = layer.current;
+    if (!ready || !Lm || !m || !g) return;
+    g.clearLayers();
+    const pts: [number, number][] = [];
+    for (const p of pins) {
+      if (p.acc) Lm.circle([p.lat, p.lng], { radius: p.acc, color: "#c6f432", weight: 1, fillOpacity: 0.1 }).addTo(g);
+      Lm.circleMarker([p.lat, p.lng], { radius: 8, color: "#0a0a0a", weight: 2, fillColor: "#c6f432", fillOpacity: 1 })
+        .bindTooltip(esc(p.label), { permanent: true, direction: "top", offset: [0, -8] })
+        .bindPopup(`<b>${esc(p.label)}</b><br>Seen ${p.seen}<br><a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noreferrer">Open in Google Maps</a>`).addTo(g);
+      pts.push([p.lat, p.lng]);
+    }
+    if (me) { Lm.circleMarker([me.lat, me.lng], { radius: 7, color: "#fff", weight: 2, fillColor: "#3b82f6", fillOpacity: 1 }).bindTooltip("You").addTo(g); pts.push([me.lat, me.lng]); }
+    if (!fitted.current && pts.length) { fitted.current = true; m.fitBounds(pts, { padding: [40, 40], maxZoom: 17 }); }
+  }, [pins, me, ready]);
+  return <div ref={el} className="h-96 w-full overflow-hidden rounded-md border border-border" />;
+}
+
+function SetPassword() {
+  return <button className={ghost} onClick={async () => {
+    const pw = prompt("Set a password so you can also sign in with your username + password (min 6 characters):");
+    if (!pw) return; if (pw.length < 6) return alert("At least 6 characters");
+    const { error } = await supabase.auth.updateUser({ password: pw });
+    alert(error ? error.message : "Password set. You can now sign in with your username and this password.");
+  }}>Password</button>;
 }
 
 type Item = { id: string; name: string; kind: string; body: string | null; file_path: string | null; created_at: string };

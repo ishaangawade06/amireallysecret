@@ -14,6 +14,28 @@ export type Database = {
   }
   public: {
     Tables: {
+      friend_notes: {
+        Row: {
+          friend_id: string
+          note: string
+          owner: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          friend_id: string
+          note: string
+          owner?: string
+          updated_at?: string
+        }
+        Update: {
+          friend_id?: string
+          note?: string
+          owner?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       friendships: {
         Row: {
           addressee: string
@@ -41,6 +63,7 @@ export type Database = {
       }
       locations: {
         Row: {
+          accuracy: number | null
           lat: number
           lng: number
           updated_at: string
@@ -48,12 +71,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          accuracy?: number | null
           lat: number
           lng: number
           updated_at?: string
           user_id: string
         }
         Update: {
+          accuracy?: number | null
           lat?: number
           lng?: number
           updated_at?: string
