@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Vault requests use an isolated memory-only client with a PIN header; database and storage policies verify it alongside ownership, so UI state alone never grants access.
+- Vault media uses authenticated downloads and revoked object URLs, never reusable signed links, to keep PIN checks on file access.

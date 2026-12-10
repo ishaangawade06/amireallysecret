@@ -166,6 +166,10 @@ export type Database = {
       has_vault_pin: { Args: Record<PropertyKey, never>; Returns: boolean }
       send_friend_request: { Args: { _username: string }; Returns: string }
       set_vault_pin: { Args: { _old?: string; _pin: string }; Returns: boolean }
+      vault_request_authorized: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
     }
     Enums: {
       [_ in never]: never

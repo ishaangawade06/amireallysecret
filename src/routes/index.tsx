@@ -6,6 +6,7 @@ import { lovable } from "@/integrations/lovable/index";
 import { useServerFn } from "@tanstack/react-start";
 import { loginWithUsername } from "@/lib/login.functions";
 import type * as LT from "leaflet";
+import { createVaultClient } from "@/lib/vault-access";
 
 export const Route = createFileRoute("/")({
   head: () => ({ meta: [{ title: "IamSecret" }, { name: "description", content: "Find your friends. Keep your secrets." }] }),
@@ -127,7 +128,7 @@ function Home({ uid }: { uid: string }) {
           </button>
         ))}
       </nav>
-      {tab === "friends" ? <Friends key={nonce} uid={uid} /> : <PinGate><Vault key={nonce} uid={uid} /></PinGate>}
+      {tab === "friends" ? <Friends key={nonce} uid={uid} /> : <PinGate key={nonce} uid={uid} />}
     </div>
   );
 }
@@ -330,23 +331,36 @@ function SetPassword() {
 
 type Item = { id: string; name: string; kind: string; body: string | null; file_path: string | null; created_at: string };
 
-function Vault({ uid }: { uid: string }) {
+function Vault({ uid, client }: { uid: string; client: ReturnType<typeof createVaultClient> }) {
   const [items, setItems] = useState<Item[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [name, setName] = useState(""); const [body, setBody] = useState("");
   const [file, setFile] = useState<File | null>(null); const [busy, setBusy] = useState(false);
   const [view, setView] = useState<string | null>(null);
+  const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from("vault_items").select("*").order("created_at", { ascending: false });
+    const { data, error } = await client.from("vault_items").select("*").order("created_at", { ascending: false });
+    if (error) { setError("Couldn't open your vault. Close it and unlock again."); return; }
     const list = (data ?? []) as Item[]; setItems(list);
-    const paths = list.filter((i) => i.file_path).map((i) => i.file_path!);
-    if (paths.length) {
-      const { data: s } = await supabase.storage.from("vault").createSignedUrls(paths, 3600);
-      setUrls(Object.fromEntries((s ?? []).map((x) => [x.path ?? "", x.signedUrl ?? ""])));
-    }
-  }, []);
+    setError("");
+  }, [client]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let closed = false;
+    let objectUrl: string | null = null;
+    const path = items.find((i) => i.id === view)?.file_path;
+    setUrls({});
+    if (path) {
+      client.storage.from("vault").download(path).then(({ data, error }) => {
+        if (closed) return;
+        if (error || !data) { setError("Couldn't open this file. Close the vault and unlock again."); return; }
+        objectUrl = URL.createObjectURL(data);
+        setUrls({ [path]: objectUrl });
+      });
+    }
+    return () => { closed = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [view, items, client]);
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); if (!name.trim() || (!body.trim() && !file)) return;
@@ -355,21 +369,28 @@ function Vault({ uid }: { uid: string }) {
     if (file) {
       kind = file.type.startsWith("video") ? "video" : file.type.startsWith("image") ? "photo" : "file";
       file_path = `${uid}/${crypto.randomUUID()}-${file.name}`;
-      const { error } = await supabase.storage.from("vault").upload(file_path, file);
+      const { error } = await client.storage.from("vault").upload(file_path, file);
       if (error) { setBusy(false); return alert(error.message); }
     }
-    await supabase.from("vault_items").insert({ name: name.trim(), kind, body: body.trim() || null, file_path });
+    const { error } = await client.from("vault_items").insert({ name: name.trim(), kind, body: body.trim() || null, file_path });
+    if (error) { setBusy(false); setError("Couldn't save your item. Close the vault and unlock again."); return; }
     setName(""); setBody(""); setFile(null); setBusy(false);
     (document.getElementById("vf") as HTMLInputElement).value = ""; load();
   }
   async function del(i: Item) {
     if (!confirm(`Delete "${i.name}" forever?`)) return;
-    if (i.file_path) await supabase.storage.from("vault").remove([i.file_path]);
-    await supabase.from("vault_items").delete().eq("id", i.id); load();
+    if (i.file_path) {
+      const { error } = await client.storage.from("vault").remove([i.file_path]);
+      if (error) { setError("Couldn't delete this file."); return; }
+    }
+    const { error } = await client.from("vault_items").delete().eq("id", i.id);
+    if (error) { setError("Couldn't delete this item."); return; }
+    setView(null); load();
   }
 
   return (
     <div className="space-y-6">
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <form onSubmit={save} className="space-y-3 rounded-md border border-dashed border-border p-4">
         <input className={inp} placeholder="Name it" value={name} onChange={(e) => setName(e.target.value)} />
         <textarea className={inp + " min-h-24"} placeholder="Write anything… only you can see this" value={body} onChange={(e) => setBody(e.target.value)} />
@@ -419,13 +440,13 @@ function InstallButton() {
   }}>Install</button>;
 }
 
-function PinGate({ children }: { children: React.ReactNode }) {
+function PinGate({ uid }: { uid: string }) {
   const [has, setHas] = useState<boolean | null>(null);
-  const [ok, setOk] = useState(false);
+  const [client, setClient] = useState<ReturnType<typeof createVaultClient> | null>(null);
   const [pin, setPin] = useState(""); const [pin2, setPin2] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => { supabase.rpc("has_vault_pin").then(({ data }) => setHas(!!data)); }, []);
-  if (ok) return <>{children}</>;
+  if (client) return <Vault uid={uid} client={client} />;
   if (has === null) return null;
   async function go(e: React.FormEvent) {
     e.preventDefault(); setErr("");
@@ -434,10 +455,10 @@ function PinGate({ children }: { children: React.ReactNode }) {
     if (!has) {
       if (pin !== pin2) { setBusy(false); return setErr("PINs don't match"); }
       const { data } = await supabase.rpc("set_vault_pin", { _pin: pin });
-      setBusy(false); if (!data) return setErr("Couldn't save PIN"); setOk(true);
+      setBusy(false); if (!data) return setErr("Couldn't save PIN"); setClient(createVaultClient(pin)); setPin(""); setPin2("");
     } else {
       const { data } = await supabase.rpc("check_vault_pin", { _pin: pin });
-      setBusy(false); if (!data) { setPin(""); return setErr("Wrong PIN"); } setOk(true);
+      setBusy(false); if (!data) { setPin(""); return setErr("Wrong PIN"); } setClient(createVaultClient(pin)); setPin("");
     }
   }
   return (
