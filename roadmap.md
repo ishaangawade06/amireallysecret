@@ -1,3 +1,3 @@
 # Current work
 - [x] Enforce owner and PIN checks on vault items and private media.
-- [ ] Verify access denial, vault reopening, and the security finding.
+- [x] Verify access denial, vault reopening, and the security finding.
