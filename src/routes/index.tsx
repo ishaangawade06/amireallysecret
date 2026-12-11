@@ -88,7 +88,7 @@ function Home({ uid }: { uid: string }) {
   if (username === undefined) return null;
   if (username === null) return <PickName uid={uid} onDone={setUsername} />;
   return (
-    <div className="mx-auto max-w-3xl px-4 py-6">
+    <div className="mx-auto max-w-md px-4 py-6">
       <header className="mb-6 flex items-center justify-between">
         <Logo />
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -436,8 +436,8 @@ function InstallButton() {
     if (evt) { evt.prompt(); await evt.userChoice; setEvt(null); return; }
     alert(/iphone|ipad/i.test(navigator.userAgent)
       ? "On iPhone/iPad: tap the Share button in Safari, then \"Add to Home Screen\"."
-      : "Open your browser menu and choose \"Install app\" or \"Add to Home screen\".");
-  }}>Install</button>;
+      : "On Android: open this site in Chrome, tap ⋮ menu → \"Install app\". It installs like a normal app.");
+  }}>Get app</button>;
 }
 
 function PinGate({ uid }: { uid: string }) {
