@@ -31,3 +31,4 @@ use the editor.
 
 - Vault requests use an isolated memory-only client with a PIN header; database and storage policies verify it alongside ownership, so UI state alone never grants access.
 - Vault media uses authenticated downloads and revoked object URLs, never reusable signed links, to keep PIN checks on file access.
+- Android app is a Capacitor shell loading the published URL (capacitor.config.ts); the APK is built by .github/workflows/build-apk.yml because the sandbox has no Android SDK. Native background GPS uses the BackgroundGeolocation plugin via window.Capacitor, so web code never imports native packages.

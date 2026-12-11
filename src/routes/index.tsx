@@ -193,6 +193,19 @@ function Friends({ uid }: { uid: string }) {
   useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
 
   useEffect(() => {
+    const cap = (window as any).Capacitor;
+    if (cap?.isNativePlatform?.()) {
+      // Android app: keeps tracking with the screen off or the app closed.
+      const BG = cap.registerPlugin("BackgroundGeolocation");
+      let wid: string | undefined;
+      BG.addWatcher({ backgroundMessage: "Sharing your location with friends", backgroundTitle: "IamSecret", requestPermissions: true, stale: false, distanceFilter: 0 },
+        async (p: any, err: any) => {
+          if (err) { setSharing(err.code === "NOT_AUTHORIZED" ? "Allow location \"All the time\" in phone settings" : "Location error"); if (err.code === "NOT_AUTHORIZED") BG.openSettings(); return; }
+          setSharing(`Sharing live, even in background · ±${Math.round(p.accuracy)} m`);
+          await supabase.from("locations").upsert({ user_id: uid, lat: p.latitude, lng: p.longitude, accuracy: Math.round(p.accuracy), updated_at: new Date().toISOString() });
+        }).then((id: string) => { wid = id; });
+      return () => { if (wid) BG.removeWatcher({ id: wid }); };
+    }
     if (!("geolocation" in navigator)) { setSharing("Location not supported on this device"); return; }
     const id = navigator.geolocation.watchPosition(
       async (p) => {
@@ -422,6 +435,9 @@ function Vault({ uid, client }: { uid: string; client: ReturnType<typeof createV
   );
 }
 
+// Set to the GitHub release link once the repo is connected, e.g. https://github.com/<you>/<repo>/releases/latest/download/IamSecret.apk
+const APK_URL = "";
+
 function InstallButton() {
   const [evt, setEvt] = useState<any>(null);
   const [installed, setInstalled] = useState(false);
@@ -431,8 +447,9 @@ function InstallButton() {
     window.addEventListener("beforeinstallprompt", h);
     return () => window.removeEventListener("beforeinstallprompt", h);
   }, []);
-  if (installed) return null;
+  if (installed || (typeof window !== "undefined" && (window as any).Capacitor?.isNativePlatform?.())) return null;
   return <button className={ghost} onClick={async () => {
+    if (/android/i.test(navigator.userAgent) && APK_URL) { window.location.href = APK_URL; return; }
     if (evt) { evt.prompt(); await evt.userChoice; setEvt(null); return; }
     alert(/iphone|ipad/i.test(navigator.userAgent)
       ? "On iPhone/iPad: tap the Share button in Safari, then \"Add to Home Screen\"."
