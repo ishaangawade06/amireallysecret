@@ -196,15 +196,17 @@ function Friends({ uid }: { uid: string }) {
     const cap = (window as any).Capacitor;
     if (cap?.isNativePlatform?.()) {
       // Android app: keeps tracking with the screen off or the app closed.
-      const BG = cap.registerPlugin("BackgroundGeolocation");
-      let wid: string | undefined;
+      // The native bridge on a remote URL has no registerPlugin; it lives in @capacitor/core's JS.
+      let wid: string | undefined; let BG: any; let gone = false;
+      import("@capacitor/core").then(({ registerPlugin }) => { if (gone) return; BG = registerPlugin("BackgroundGeolocation");
       BG.addWatcher({ backgroundMessage: "Sharing your location with friends", backgroundTitle: "IamSecret", requestPermissions: true, stale: false, distanceFilter: 0 },
         async (p: any, err: any) => {
           if (err) { setSharing(err.code === "NOT_AUTHORIZED" ? "Allow location \"All the time\" in phone settings" : "Location error"); if (err.code === "NOT_AUTHORIZED") BG.openSettings(); return; }
           setSharing(`Sharing live, even in background · ±${Math.round(p.accuracy)} m`);
           await supabase.from("locations").upsert({ user_id: uid, lat: p.latitude, lng: p.longitude, accuracy: Math.round(p.accuracy), updated_at: new Date().toISOString() });
-        }).then((id: string) => { wid = id; });
-      return () => { if (wid) BG.removeWatcher({ id: wid }); };
+        }).then((id: string) => { if (gone) BG.removeWatcher({ id }); else wid = id; });
+      }).catch(() => setSharing("Location error"));
+      return () => { gone = true; if (wid) BG.removeWatcher({ id: wid }); };
     }
     if (!("geolocation" in navigator)) { setSharing("Location not supported on this device"); return; }
     const id = navigator.geolocation.watchPosition(
