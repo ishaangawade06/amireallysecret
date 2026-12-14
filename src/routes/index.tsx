@@ -438,7 +438,7 @@ function Vault({ uid, client }: { uid: string; client: ReturnType<typeof createV
 }
 
 // Set to the GitHub release link once the repo is connected, e.g. https://github.com/<you>/<repo>/releases/latest/download/IamSecret.apk
-const APK_URL = "";
+const APK_URL = "https://github.com/ishaangawade06/amireallysecret/releases/download/latest/IamSecret.apk";
 
 function InstallButton() {
   const [evt, setEvt] = useState<any>(null);
