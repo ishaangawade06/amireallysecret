@@ -289,7 +289,7 @@ function Friends({ uid }: { uid: string }) {
               </div>)}
           </div>); })}
       </section>
-      {outgoing.length > 0 && <p className="text-xs text-muted-foreground">Waiting on: {outgoing.map((r) => "@" + names[r.addressee]).join(", ")}</p>}
+      {outgoing.length > 0 && <p className="text-xs text-muted-foreground">Waiting for {outgoing.length} friend {outgoing.length === 1 ? "request" : "requests"} to be accepted.</p>}
     </div>
   );
 }

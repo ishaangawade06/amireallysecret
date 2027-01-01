@@ -50,6 +50,13 @@
       "when": 1797155391371,
       "tag": "0006_hide_account_existence",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798789693128,
+      "tag": "0007_restrict_pending_profile_access_and_friend_writes",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
 # Current work
-- [x] Enforce owner and PIN checks on vault items and private media.
-- [x] Verify access denial, vault reopening, and the security finding.
+- [x] Restrict pending requests from revealing recipient profiles.
+- [x] Block direct creation of unchecked friend requests.
+- [x] Verify both selected fixes and update their security status.
