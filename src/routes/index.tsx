@@ -7,9 +7,12 @@ import { useServerFn } from "@tanstack/react-start";
 import { loginWithUsername } from "@/lib/login.functions";
 import type * as LT from "leaflet";
 import { createVaultClient } from "@/lib/vault-access";
+import { useLocationSharing, SharingControls, type Sharing, type LiveLocation } from "@/lib/location-sharing";
+import { HistoryLookup, SafetyFeatures } from "@/lib/location-features";
+import { distanceMeters, movement } from "@/lib/location-rules";
 
 export const Route = createFileRoute("/")({
-  head: () => ({ meta: [{ title: "IamSecret" }, { name: "description", content: "Find your friends. Keep your secrets." }] }),
+  head: () => ({ meta: [{ title: "IamSecret" }, { name: "description", content: "Find your friends. Keep your secrets." }, { property: "og:title", content: "IamSecret" }, { property: "og:description", content: "Private secrets and consent-based friend location sharing." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: App,
 });
 
@@ -75,6 +78,7 @@ function Auth() {
 function Home({ uid }: { uid: string }) {
   const [username, setUsername] = useState<string | null | undefined>(undefined);
   const [tab, setTab] = useState<"friends" | "vault">("friends");
+  const locationSharing = useLocationSharing(uid, typeof username === "string");
   const [nonce, setNonce] = useState(0);
   const [spinning, setSpinning] = useState(false);
   function refresh() {
@@ -128,7 +132,7 @@ function Home({ uid }: { uid: string }) {
           </button>
         ))}
       </nav>
-      {tab === "friends" ? <Friends key={nonce} uid={uid} /> : <PinGate key={nonce} uid={uid} />}
+      {tab === "friends" ? <Friends key={nonce} uid={uid} locationSharing={locationSharing} /> : <PinGate key={nonce} uid={uid} />}
     </div>
   );
 }
@@ -157,7 +161,7 @@ function PickName({ uid, onDone }: { uid: string; onDone: (n: string) => void })
 }
 
 type Fr = { id: string; requester: string; addressee: string; status: string };
-type Loc = { user_id: string; lat: number; lng: number; accuracy: number | null; updated_at: string };
+type Loc = LiveLocation;
 
 function ago(t: string) {
   const s = Math.round((Date.now() - new Date(t).getTime()) / 1000);
@@ -165,12 +169,12 @@ function ago(t: string) {
   if (s < 86400) return Math.floor(s / 3600) + " h ago"; return Math.floor(s / 86400) + " d ago";
 }
 
-function Friends({ uid }: { uid: string }) {
+function Friends({ uid, locationSharing }: { uid: string; locationSharing: Sharing }) {
   const [rows, setRows] = useState<Fr[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [locs, setLocs] = useState<Record<string, Loc>>({});
   const [q, setQ] = useState(""); const [msg, setMsg] = useState("");
-  const [sharing, setSharing] = useState<string>("");
+  const [history, setHistory] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null); const [draft, setDraft] = useState("");
@@ -190,35 +194,7 @@ function Friends({ uid }: { uid: string }) {
     setLocs(Object.fromEntries(((l ?? []) as Loc[]).map((x) => [x.user_id, x])));
   }, []);
 
-  useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
-
-  useEffect(() => {
-    const cap = (window as any).Capacitor;
-    if (cap?.isNativePlatform?.()) {
-      // Android app: keeps tracking with the screen off or the app closed.
-      // The native bridge on a remote URL has no registerPlugin; it lives in @capacitor/core's JS.
-      let wid: string | undefined; let BG: any; let gone = false;
-      import("@capacitor/core").then(({ registerPlugin }) => { if (gone) return; BG = registerPlugin("BackgroundGeolocation");
-      BG.addWatcher({ backgroundMessage: "Sharing your location with friends", backgroundTitle: "IamSecret", requestPermissions: true, stale: false, distanceFilter: 0 },
-        async (p: any, err: any) => {
-          if (err) { setSharing(err.code === "NOT_AUTHORIZED" ? "Allow location \"All the time\" in phone settings" : "Location error"); if (err.code === "NOT_AUTHORIZED") BG.openSettings(); return; }
-          setSharing(`Sharing live, even in background · ±${Math.round(p.accuracy)} m`);
-          await supabase.from("locations").upsert({ user_id: uid, lat: p.latitude, lng: p.longitude, accuracy: Math.round(p.accuracy), updated_at: new Date().toISOString() });
-        }).then((id: string) => { if (gone) BG.removeWatcher({ id }); else wid = id; });
-      }).catch(() => setSharing("Location error"));
-      return () => { gone = true; if (wid) BG.removeWatcher({ id: wid }); };
-    }
-    if (!("geolocation" in navigator)) { setSharing("Location not supported on this device"); return; }
-    const id = navigator.geolocation.watchPosition(
-      async (p) => {
-        setSharing(`Sharing your live location · accurate to ±${Math.round(p.coords.accuracy)} m`);
-        await supabase.from("locations").upsert({ user_id: uid, lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy), updated_at: new Date().toISOString() });
-      },
-      () => setSharing("Location is off — allow it in your browser so friends can see you"),
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
-    );
-    return () => navigator.geolocation.clearWatch(id);
-  }, [uid]);
+  useEffect(() => { load(); const t = setInterval(() => { if (!document.hidden) void load(); }, 5000); return () => clearInterval(t); }, [load]);
 
   async function add(e: React.FormEvent) {
     e.preventDefault(); setMsg("");
@@ -241,7 +217,9 @@ function Friends({ uid }: { uid: string }) {
 
   return (
     <div className="space-y-6">
-      <p className="mono flex items-center gap-2 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-full bg-primary animate-pulse" />{sharing || "Getting your location…"}</p>
+      <SharingControls sharing={locationSharing} />
+      {!locationSharing.allowed && !locationSharing.paused ? <p className="text-sm text-muted-foreground">Location permission is required for live friend sharing. Allow it above, or use My vault without sharing.</p> : null}
+      <SafetyFeatures uid={uid} current={locationSharing.paused ? undefined : locationSharing.current} locations={locs} names={names} />
       <form onSubmit={add} className="flex gap-2">
         <input className={inp + " mono"} placeholder="Add friend by username" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className={btn}>Add</button>
@@ -257,7 +235,7 @@ function Friends({ uid }: { uid: string }) {
             </div>))}
         </section>)}
 
-      {friends.some((r) => locs[other(r)]) && (
+      {locationSharing.allowed && friends.some((r) => locs[other(r)]) && (
         <section>
           <div className="mb-2 flex items-center justify-between"><h3 className="text-xs uppercase tracking-widest text-muted-foreground">Everyone on the map</h3>
             <button className={ghost} onClick={() => setShowAll(!showAll)}>{showAll ? "Hide map" : "Show map"}</button></div>
@@ -266,17 +244,20 @@ function Friends({ uid }: { uid: string }) {
 
       <section><h3 className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">Friends</h3>
         {friends.length === 0 && <p className="text-sm text-muted-foreground">No friends yet. Add someone above.</p>}
-        {friends.map((r) => { const f = other(r); const l = locs[f]; return (
+        {friends.map((r) => { const f = other(r); const l = locationSharing.allowed ? locs[f] : undefined; const me = locationSharing.current; return (
           <div key={r.id} className="mb-2 rounded-md bg-card">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-4 py-3">
               <div className="min-w-0">
                 {notes[f] && <div className="truncate font-semibold">{notes[f]}</div>}
                 <div className={"mono truncate " + (notes[f] ? "text-xs text-muted-foreground" : "")}>@{names[f]}</div>
-                <div className="text-xs text-muted-foreground">{l ? `Seen ${ago(l.updated_at)}${l.accuracy ? ` · ±${Math.round(l.accuracy)} m` : ""}` : "Hasn't shared location yet"}</div></div>
-              <div className="flex gap-2">{l && <button className={ghost} onClick={() => setOpen(open === f ? null : f)}>{open === f ? "Hide" : "Map"}</button>}
+                <div className="text-xs text-muted-foreground">{l ? `Seen ${ago(l.updated_at)}${l.accuracy ? ` · ±${Math.round(l.accuracy)} m` : ""}` : "Location unavailable or sharing paused"}</div>
+                {l && <div className="text-xs text-muted-foreground">{movement(l.speed)}{l.battery != null ? ` · ${l.battery}% battery` : ""}{me ? ` · ${(distanceMeters(me,l)/1000).toFixed(2)} km away` : ""}</div>}</div>
+              <div className="flex flex-wrap justify-end gap-2 max-w-40">{l && <button className={ghost} onClick={() => setOpen(open === f ? null : f)}>{open === f ? "Hide" : "Map"}</button>}
                 <button className={ghost} onClick={() => { setEditing(f); setDraft(notes[f] ?? ""); }}>Note</button>
+                <button className={ghost} onClick={() => setHistory(history === f ? null : f)}>History</button>
                 <button className={ghost} onClick={() => remove(r.id)}>Remove</button></div>
             </div>
+            {history === f && <HistoryLookup friend={f} label={notes[f] || "@" + (names[f] ?? "friend")} />}
             {editing === f && (
               <form className="flex gap-2 px-4 pb-3" onSubmit={(e) => { e.preventDefault(); saveNote(f); }}>
                 <input autoFocus className={inp} maxLength={60} placeholder="Who is this? e.g. Aryan (only you see this)" value={draft} onChange={(e) => setDraft(e.target.value)} />
@@ -285,6 +266,7 @@ function Friends({ uid }: { uid: string }) {
             {open === f && l && (
               <div className="px-4 pb-4">
                 <iframe title="map" className="h-72 w-full rounded-md border border-border" src={`https://www.openstreetmap.org/export/embed.html?bbox=${l.lng - 0.005},${l.lat - 0.003},${l.lng + 0.005},${l.lat + 0.003}&layer=mapnik&marker=${l.lat},${l.lng}`} />
+                <a className="mt-2 mr-3 inline-block text-xs text-primary" href={`https://www.google.com/maps/dir/?api=1&destination=${l.lat},${l.lng}`} target="_blank" rel="noreferrer">Directions ↗</a>
                 <a className="mono mt-2 inline-block text-xs text-primary" href={`https://www.google.com/maps?q=${l.lat},${l.lng}`} target="_blank" rel="noreferrer">{l.lat.toFixed(5)}, {l.lng.toFixed(5)} ↗</a>
               </div>)}
           </div>); })}

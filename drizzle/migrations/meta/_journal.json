@@ -57,6 +57,13 @@
       "when": 1798789693128,
       "tag": "0007_restrict_pending_profile_access_and_friend_writes",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798790392293,
+      "tag": "0008_consensual_location_history_and_safety",
+      "breakpoints": true
     }
   ]
 }

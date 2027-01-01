@@ -61,26 +61,68 @@ export type Database = {
         }
         Relationships: []
       }
+      location_history: {
+        Row: {
+          accuracy: number | null
+          id: string
+          lat: number
+          lng: number
+          recorded_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          accuracy?: number | null
+          id?: string
+          lat: number
+          lng: number
+          recorded_at?: string
+          user_id: string
+        }
+        Update: {
+          accuracy?: number | null
+          id?: string
+          lat?: number
+          lng?: number
+          recorded_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "location_history_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       locations: {
         Row: {
           accuracy: number | null
+          battery: number | null
           lat: number
           lng: number
+          speed: number | null
           updated_at: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
           accuracy?: number | null
+          battery?: number | null
           lat: number
           lng: number
+          speed?: number | null
           updated_at?: string
           user_id: string
         }
         Update: {
           accuracy?: number | null
+          battery?: number | null
           lat?: number
           lng?: number
+          speed?: number | null
           updated_at?: string
           user_id?: string
         }
@@ -104,6 +146,105 @@ export type Database = {
           username?: string
         }
         Relationships: []
+      }
+      safety_alerts: {
+        Row: {
+          created_at: string
+          id: string
+          kind: string
+          lat: number
+          lng: number
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          kind: string
+          lat: number
+          lng: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: string
+          lat?: number
+          lng?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "safety_alerts_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      saved_places: {
+        Row: {
+          id: string
+          lat: number
+          lng: number
+          name: string
+          radius_m: number
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          lat: number
+          lng: number
+          name: string
+          radius_m?: number
+          user_id: string
+        }
+        Update: {
+          id?: string
+          lat?: number
+          lng?: number
+          name?: string
+          radius_m?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "saved_places_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sharing_settings: {
+        Row: {
+          history_enabled: boolean
+          paused_until: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          history_enabled?: boolean
+          paused_until?: string | null
+          user_id: string
+        }
+        Update: {
+          history_enabled?: boolean
+          paused_until?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sharing_settings_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       vault_items: {
         Row: {
@@ -164,6 +305,18 @@ export type Database = {
       check_vault_pin: { Args: { _pin: string }; Returns: boolean }
       find_user_id: { Args: { _username: string }; Returns: string }
       has_vault_pin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      history_visible: { Args: { _user: string }; Returns: boolean }
+      location_visible: { Args: { _user: string }; Returns: boolean }
+      record_location: {
+        Args: {
+          _accuracy?: number
+          _battery?: number
+          _lat: number
+          _lng: number
+          _speed?: number
+        }
+        Returns: boolean
+      }
       send_friend_request: { Args: { _username: string }; Returns: string }
       set_vault_pin: { Args: { _old?: string; _pin: string }; Returns: boolean }
       vault_request_authorized: {

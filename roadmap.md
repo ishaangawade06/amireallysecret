@@ -1,4 +1,5 @@
 # Current work
-- [x] Restrict pending requests from revealing recipient profiles.
-- [x] Block direct creation of unchecked friend requests.
-- [x] Verify both selected fixes and update their security status.
+- [ ] Add consent-based history, pauses, places, and safety alert storage.
+- [ ] Add permission gate, faster sharing, friendly transparent notification, and battery status.
+- [ ] Add history lookup, distance/directions, saved places, and in-app alerts.
+- [ ] Verify privacy rules, app interactions, and checks; save changes.
