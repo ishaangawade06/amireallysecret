@@ -1,7 +1,7 @@
 # Current work
-- [x] Add consent-based seven-day history, server-enforced pauses, private places, and accepted-friend alerts.
-- [x] Add live-sharing permission gate, five-second saves/refresh, transparent greeting notification, and available battery/movement status.
-- [x] Add recorded-time lookup/path, distance/directions, saved places, and in-app check-in/SOS and arrival/leave notices.
-- [x] Verify browser interactions with mocked service responses, ten unit tests, build checks, and live schema/grants.
-- [ ] Run live two-account location-security tests when disposable test sessions become available; the session command reported a file that was absent in the sandbox.
-- [ ] Verify notification, background GPS timing, and native battery on an Android phone after publishing and installing the updated APK.
+- [ ] Repair automatic location resumption, background transport, retry handling, and stale-location display.
+- [ ] Show verified Android permission statuses and permission/settings buttons.
+- [ ] Restrict public browser use to the install screen while preserving installed apps and editor preview.
+- [ ] Check tracking and installation rules with tests and browser simulations.
+- [ ] Verify GPS/background delivery and Android permission prompts on a real phone after publishing and installing the new APK.
+- [ ] Run live two-account location-security tests when disposable test sessions become available.
