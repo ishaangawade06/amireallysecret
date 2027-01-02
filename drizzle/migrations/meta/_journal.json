@@ -64,6 +64,20 @@
       "when": 1798790392293,
       "tag": "0008_consensual_location_history_and_safety",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798864785232,
+      "tag": "0009_limit_sharing_helper_visibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798864921498,
+      "tag": "0010_narrow_location_feature_grants",
+      "breakpoints": true
     }
   ]
 }
